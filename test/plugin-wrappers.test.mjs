@@ -58,19 +58,21 @@ test("Claude Code mod renders the shared proof, timeline and freshness fixture o
 
     await host.tool(toolName("proof"), { content: [], structuredContent: timeline.model }, "proof");
     const card = renderResult(toolName("proof"), "proof");
-    for (const expected of proof.expectedText) assert.ok(renderedText(card).includes(expected), expected);
+    assert.match(renderedText(card), /Verified with issues[\s\S]*134 ms over the 50 ms budget/);
+    assert.doesNotMatch(renderedText(card), /Build |a1c9e4f/);
     const actions = elements(card).filter((node) => node.type === "Button");
-    assert.deepEqual(actions.map(({ label }) => label), ["Open timeline", "Show steps"]);
+    assert.deepEqual(actions.map(({ label }) => label), ["See issue proof", "Show steps"]);
     const [openTimeline, showSteps] = actions;
     await openTimeline.onPress();
     assert.deepEqual(host.opened.at(-1), { id: "agent-evidence", title: "Timeline" });
     const pane = renderPane();
-    for (const expected of timeline.expectedText) assert.ok(renderedText(pane).includes(expected), expected);
-    assert.match(renderedText(pane), /184 ms at 2500 ms · over budget/);
+    assert.match(renderedText(pane), /Verified with issues[\s\S]*Reload and read back/);
+    assert.doesNotMatch(renderedText(pane), /bytes|load 3/);
+    assert.match(renderedText(pane), /184 ms at 2\.50 s · over budget/);
     if (surface === "desktop") assert.match(elements(pane).find((node) => node.type === "Svg").alt, /50 ms budget/);
     else assert.match(renderedText(pane), /[▁-█]/u);
     await elements(pane).find((node) => node.key === "next-sample").onPress();
-    assert.match(renderedText(renderPane()), /17 ms at 3000 ms/);
+    assert.match(renderedText(renderPane()), /17 ms at 3\.00 s/);
     await showSteps.onPress();
     assert.match(renderedText(renderPane()), /Reload and read back/);
     assert.doesNotMatch(renderedText(renderPane()), /Frame times/);
@@ -82,7 +84,7 @@ test("Claude Code mod renders the shared proof, timeline and freshness fixture o
       output: [{ type: "text", text: JSON.stringify(freshness.model) }],
     });
     await elements(summary).find((node) => node.key === "open-freshness").onPress();
-    for (const expected of freshness.expectedText) assert.ok(renderedText(renderPane()).includes(expected), expected);
+    assert.match(renderedText(renderPane()), /Results · Stale/);
     for (const state of ["Fresh", "Stale", "Source only", "Blocked", "Failed"]) {
       assert.ok(renderedText(renderPane()).includes(" · " + state), state);
     }
@@ -107,19 +109,19 @@ test("Claude Code adds actionable evidence to a collapsed terminal MCP group", a
     host.render("ToolGroup", surface, { ...props, ...extra }, "group");
   const tree = await group();
   assert.equal(tree.children[0], host.fallback);
-  assert.match(renderedText(tree), /Slowest frame 184 ms/);
+  assert.match(renderedText(tree), /134 ms over the 50 ms budget/);
   const buttons = elements(tree).filter((node) => node.type === "Button");
   assert.deepEqual(buttons.map(({ label }) => label),
-    ["Open timeline", "Show steps", "Open timeline", "Show steps", "Open freshness map"]);
+    ["See issue proof", "Show steps", "See issue proof", "Show steps", "Open freshness map"]);
   assert.equal(new Set(buttons.map(({ key }) => key)).size, buttons.length);
   const renderPane = () => host.render("Pane", "terminal", { bodyColumns: 32 }, "agent-evidence");
   await buttons[0].onPress();
-  assert.match(renderedText(renderPane()), /[▁-█].*\n.*184 ms at 2500 ms/u);
+  assert.match(renderedText(renderPane()), /[▁-█].*\n.*184 ms at 2\.50 s/u);
   await buttons[1].onPress();
   assert.match(renderedText(renderPane()), /Reload and read back/);
   assert.doesNotMatch(renderedText(renderPane()), /Frame times/);
   await buttons[4].onPress();
-  for (const expected of freshness.expectedText) assert.ok(renderedText(renderPane()).includes(expected), expected);
+  assert.match(renderedText(renderPane()), /Results · Stale/);
 
   assert.equal(await group({ isExpanded: true }), host.fallback);
   assert.equal(await group({ isCallsOnly: false }), host.fallback);
@@ -167,7 +169,7 @@ test("installed Claude Code validates and renders the mod offline", {
               isActive: false, isExpanded: false, isCallsOnly: true,
             },
           });
-          await found(group, { type: "Text", text: /Slowest frame 184 ms/ });
+          await found(group, { type: "Text", text: /134 ms over the 50 ms budget/ });
           await group.press({ key: "open-timeline-0" });
           await group.unmount();
         }
@@ -175,13 +177,13 @@ test("installed Claude Code validates and renders the mod offline", {
           ...common, surface, component: "ToolResult", requestId: id,
           props: { tool, tool_use_id: id, output: undefined, isErrored: false, isExpanded: false },
         });
-        await found(card, { type: "Text", text: /Slowest frame 184 ms/ });
+        await found(card, { type: "Text", text: /134 ms over the 50 ms budget/ });
         await card.press({ key: "open-timeline" });
         const pane = await $.ui.mount({
           ...common, surface, component: "Pane", requestId: "agent-evidence",
           props: { title: "Timeline", isFocused: true, bodyColumns: 32, placement: "inline", scroll: { offset: 0, bodyRows: 12 }, view: {} },
         });
-        await found(pane, { type: "Text", text: /184 ms at 2500 ms/ });
+        await found(pane, { type: "Text", text: /184 ms at 2\.50 s/ });
         await found(pane, { type: "Text", text: /Reload and read back/ });
         if (surface === "terminal") await found(pane, { type: "Text", text: /[▁-█]/u });
         else {
@@ -189,7 +191,7 @@ test("installed Claude Code validates and renders the mod offline", {
           if (!chart.props.alt.includes("50 ms budget")) throw new Error("Missing chart description");
         }
         await pane.press({ key: "next-sample" });
-        await found(pane, { type: "Text", text: /17 ms at 3000 ms/ });
+        await found(pane, { type: "Text", text: /17 ms at 3\.00 s/ });
         await card.unmount();
 
         const freshTool = ${JSON.stringify(toolName("freshness"))};
@@ -198,7 +200,7 @@ test("installed Claude Code validates and renders the mod offline", {
           props: { tool: freshTool, tool_use_id: "fresh-" + surface, output: { structuredContent: models[freshTool] }, isErrored: false, isExpanded: false },
         });
         await fresh.press({ key: "open-freshness" });
-        for (const value of ${JSON.stringify(freshness.expectedText)}) {
+        for (const value of ${JSON.stringify(["Results · Stale", "1 file changed"])}) {
           await found(pane, { type: "Text", text: new RegExp(value) });
         }
         await fresh.unmount();
@@ -247,8 +249,8 @@ test("packaged wrappers execute the same offline CLI and unpack the MCP Apps res
   const manifest = json(join(unpacked, "manifest.json"));
   const source = json(join(repo, "package.json"));
   assert.equal(manifest.manifest_version, "0.3");
-  assert.equal(source.name, "blackbox");
-  assert.equal(source.private, true);
+  assert.equal(source.name, "@juanbermudez/blackbox");
+  assert.equal(source.publishConfig.access, "public");
   assert.deepEqual(source.bin, { blackbox: "dist/cli.js", evidence: "dist/cli.js" });
   assert.equal(manifest.name, "agent-evidence");
   assert.equal(manifest.display_name, "Blackbox");
@@ -286,7 +288,7 @@ test("packaged wrappers execute the same offline CLI and unpack the MCP Apps res
   run("run", "start", "--run", "package-smoke", "--doctor", doctor);
   run("verdict", "source-only", "--run", "package-smoke", "--feature", feature, "--reason", "Synthetic package smoke");
   run("seal", "--run", "package-smoke");
-  assert.match(run("status", feature), /source-only/);
+  assert.match(run("status", feature), /Couldn.t verify: Synthetic package smoke/);
   const substitute = (value, variables) => value.replace(/\$\{([^}]+)\}/g, (_, name) => {
     assert.ok(Object.hasOwn(variables, name), "unresolved " + name);
     return variables[name];
@@ -319,7 +321,7 @@ test("packaged wrappers execute the same offline CLI and unpack the MCP Apps res
       assert.equal(uri, "ui://agent-evidence/evidence.v1.html");
       const result = await client.readResource({ uri });
       assert.equal(result.contents[0].text, proofText);
-      const sealed = await client.callTool({ name: show.name, arguments: { proof: feature } });
+      const sealed = await client.callTool({ name: show.name, arguments: { proof: feature, detail: true } });
       assert.equal(sealed.structuredContent?.kind, "Timeline");
       assert.equal(sealed.structuredContent.proof.verdict, "source-only");
       const map = await client.callTool({ name: "evidence_show_freshness", arguments: {} });

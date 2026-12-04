@@ -66,6 +66,9 @@ CREATE TABLE step (
   result TEXT CHECK (result IN ('pass', 'fail', 'skip')),
   started_mono_ns INTEGER NOT NULL,
   ended_mono_ns INTEGER,
+  entry_way TEXT,
+  outcome_check TEXT,
+  review_json TEXT CHECK (review_json IS NULL OR json_valid(review_json)),
   PRIMARY KEY (run_key, step_no),
   UNIQUE (run_key, feature_id, recipe_step_id, attempt_no),
   FOREIGN KEY (run_key, feature_id) REFERENCES feature_ref(run_key, feature_id)
@@ -129,7 +132,7 @@ CREATE TABLE blob_ref (
   run_key INTEGER NOT NULL REFERENCES run(run_key),
   step_no INTEGER,
   event_seq INTEGER,
-  role TEXT NOT NULL CHECK (role IN ('step-screenshot', 'ring-frame', 'crop', 'dom', 'accessibility', 'trace', 'transcript', 'http', 'rows', 'video')),
+  role TEXT NOT NULL CHECK (role IN ('step-screenshot', 'step-before', 'ring-frame', 'crop', 'dom', 'accessibility', 'trace', 'transcript', 'http', 'rows', 'video')),
   kept_because TEXT NOT NULL CHECK (kept_because IN ('checkpoint', 'failed-check', 'long-frame', 'layout-shift', 'console-error', 'budget-miss', 'manual')),
   mono_ns INTEGER,
   digest TEXT NOT NULL REFERENCES blob(digest),
@@ -151,6 +154,7 @@ CREATE TABLE verdict (
   reason_json TEXT NOT NULL CHECK (json_valid(reason_json)),
   supersedes_verdict_id TEXT REFERENCES verdict(verdict_id),
   created_ns INTEGER NOT NULL,
+  checks_json TEXT CHECK (checks_json IS NULL OR json_valid(checks_json)),
   FOREIGN KEY (run_key, feature_id) REFERENCES feature_ref(run_key, feature_id),
   CHECK (state NOT IN ('blocked', 'verified-unreachable') OR (prerequisite IS NOT NULL AND length(trim(prerequisite)) > 0))
 ) STRICT;

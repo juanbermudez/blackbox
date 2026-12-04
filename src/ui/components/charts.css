@@ -1,0 +1,124 @@
+.evidence-frame-plot {
+  --evidence-chart-frame: var(--bb-trace, var(--color-text-primary, var(--ink)));
+  --evidence-chart-budget: var(--bb-signal, var(--color-text-warning, var(--warn)));
+  --evidence-chart-budget-fill: var(--bb-signal-soft, var(--color-background-warning, var(--warn-fill)));
+  --evidence-chart-budget-rule: var(--bb-rule-strong, var(--color-border-primary, var(--edge)));
+  min-width: 0;
+}
+
+.evidence-frame-plot {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 96px;
+}
+
+@media (max-width: 440px) {
+  .evidence-frame-plot { height: 76px; }
+}
+
+.evidence-frame-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.evidence-frame-hit-target {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.evidence-frame-budget { fill: var(--evidence-chart-budget-fill); }
+.evidence-frame-trace { stroke: var(--evidence-chart-frame); }
+.evidence-frame-trace-signal { stroke: var(--evidence-chart-budget); }
+.evidence-frame-envelope { fill: var(--evidence-chart-frame); opacity: .45; shape-rendering: crispEdges; }
+.evidence-frame-envelope-signal { fill: var(--evidence-chart-budget); opacity: .65; }
+
+.evidence-frame-baseline,
+.evidence-frame-budget-rule,
+.evidence-frame-cursor,
+.evidence-frame-preview line {
+  shape-rendering: crispEdges;
+  stroke-width: 1;
+}
+
+.evidence-frame-baseline { stroke: var(--bb-rule, var(--color-border-primary, var(--edge))); }
+
+.evidence-frame-budget-rule {
+  stroke: var(--evidence-chart-budget-rule);
+  stroke-dasharray: 3 3;
+}
+
+.evidence-frame-budget-label {
+  fill: var(--color-text-secondary, var(--muted));
+  stroke: var(--color-background-primary, var(--paper));
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font: var(--bb-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.evidence-frame-cursor {
+  stroke: var(--color-text-primary, var(--ink));
+}
+
+.evidence-frame-pin-dot {
+  fill: var(--color-text-primary, var(--ink));
+  stroke: var(--color-background-primary, var(--paper));
+  stroke-width: 4;
+  paint-order: stroke;
+}
+
+.evidence-frame-selection[data-over] .evidence-frame-pin-dot { fill: var(--evidence-chart-budget); }
+
+.evidence-frame-clipped-arrow {
+  fill: none;
+  stroke: var(--evidence-chart-budget);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.evidence-frame-preview line { stroke: var(--evidence-chart-budget-rule); }
+
+.evidence-frame-preview circle {
+  fill: var(--color-background-primary, var(--paper));
+  stroke: var(--evidence-chart-budget-rule);
+  stroke-width: 1.5;
+}
+
+.evidence-frame-empty { color: var(--color-text-secondary, var(--muted)); }
+
+.evidence-freshness-legend {
+  --legend-foreground: var(--color-text-secondary, var(--muted));
+  --legend-muted-foreground: var(--color-text-primary, var(--ink));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.evidence-freshness-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.evidence-freshness-label { color: var(--legend-foreground); }
+.evidence-freshness-count { color: var(--legend-muted-foreground); }
+
+.evidence-freshness-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--border-radius-xs, 3px);
+}

@@ -34,6 +34,13 @@ const envelopeShape = z.object({
 
 type Manifest = z.infer<typeof manifestShape>;
 
+function omitLegacyNulls(row: Row) {
+  for (const field of ["entry_way", "outcome_check", "review_json", "checks_json"]) {
+    if (row[field] === null) delete row[field];
+  }
+  return row;
+}
+
 function rowsFor(db: Catalog, run: Row) {
   const { run_key: key, manifest_digest: _manifest, signature: _signature, ...portableRun } = run;
   const instance = db.one("SELECT * FROM instance_snapshot WHERE instance_id=?", run.instance_id);
@@ -41,7 +48,7 @@ function rowsFor(db: Catalog, run: Row) {
     table,
     db.all(`SELECT * FROM ${table} WHERE run_key=? ORDER BY ${order}`, key).map(({ run_key: _key, ...item }) => {
       if (table === "blob_ref") delete item.ref_id;
-      return item;
+      return omitLegacyNulls(item);
     }),
   ]));
   return { run: portableRun, instance, ...evidence };
@@ -81,7 +88,7 @@ function bundleData(db: Catalog, run: Row) {
 }
 
 export function stepsDigest(steps: Row[]) {
-  return sha256(canonical(steps.map(({ run_key: _key, ...step }) => step)));
+  return sha256(canonical(steps.map(({ run_key: _key, ...step }) => omitLegacyNulls(step))));
 }
 
 function queueBundle(db: Catalog, bundle: string) {
@@ -121,6 +128,21 @@ export function sealBundle(db: Catalog, runId: string, keyFile?: string) {
 
 export function manifestFor(db: Catalog, runId: string): Manifest {
   return bundleData(db, db.run(runId)).manifest;
+}
+
+export function verifyBundle(db: Catalog, runId: string) {
+  const run = db.run(runId);
+  if (run.manifest_digest === null) throw new Error("Seal the run before checking integrity");
+  const evidence = bundleData(db, run);
+  if (evidence.bundleId !== run.manifest_digest) throw new Error("Stored manifest digest does not match its rows");
+  const key = createPublicKey(evidence.manifest.devicePublicKey);
+  if (key.asymmetricKeyType !== "ed25519" || sha256(evidence.manifest.devicePublicKey) !== evidence.manifest.deviceId
+      || typeof run.signature !== "string"
+      || !verify(null, Buffer.from(canonical(evidence.manifest)), key, Buffer.from(run.signature, "base64"))) {
+    throw new Error("Invalid bundle signature");
+  }
+  for (const blob of evidence.manifest.blobs) readBlob(db.directory, blob.digest);
+  return evidence.bundleId;
 }
 
 export function exportBundle(db: Catalog, runId: string, path: string) {

@@ -91,14 +91,17 @@ export async function runSyncCommand(command: SyncCommand, options: SyncCliOptio
       let client: HubClient | undefined;
       for (const run of runs) {
         const { publication, report, objects } = preparePublication({ root, directory, run, level, allowRawFrames });
-        process.stderr.write(`Scrub report for ${publication.bundleId}\n${canonical(report)}\n`);
+        const scope = { verdict: "verdicts only", events: "verdicts and event timing", frames: "verdicts, event timing and screenshots" }[level];
+        const warning = report.frameWarning ? `\n${report.frameWarning}` : "";
+        process.stderr.write(values.json ? `${canonical(report)}\n`
+          : `Sharing preview · ${report.proofCount} ${report.proofCount === 1 ? "proof" : "proofs"} · ${scope}${warning}\n`);
         if (values["dry-run"]) {
-          emit(publication.bundleId, { bundle: publication.bundleId, report });
+          emit("Prepared proof for sharing", { bundle: publication.bundleId, report });
           continue;
         }
         client ??= await connect();
         const receipt = await replica.publish(replica.remote(value("remote")).remote_id, client, publication, objects);
-        emit(`Accepted ${receipt.id} at position ${receipt.position}`, receipt);
+        emit("Proof shared", receipt);
       }
       return;
     }
@@ -107,7 +110,7 @@ export async function runSyncCommand(command: SyncCommand, options: SyncCliOptio
     if (command === "fetch") {
       const result = await replica.fetchObject(remote, firstArg, connect);
       writeFileSync(resolve(secondArg), result.bytes, { flag: "wx", mode: 0o600, flush: true });
-      emit(`${result.cached ? "Read cached object" : "Fetched object"} ${firstArg}`,
+      emit(result.cached ? "Opened saved attachment" : "Fetched attachment",
         { digest: firstArg, bytes: result.bytes.length, cached: result.cached });
       return;
     }
@@ -124,14 +127,14 @@ export async function runSyncCommand(command: SyncCommand, options: SyncCliOptio
       }
       const receipt = await (await connect()).appendNote(noteSchema.parse(note));
       if (receipt.kind !== "note" || receipt.id !== note.noteId) throw new Error("Hub returned a receipt for a different note");
-      emit(`Accepted note ${receipt.id} at position ${receipt.position}`, receipt);
+      emit("Note saved", receipt);
       return;
     }
 
     const client = await connect();
     const pull = async () => {
       const result = await replica.pull(remote, client);
-      emit(`Pulled through ${result.position}: ${result.snapshotProofs} snapshot proofs, ${result.entries} new entries`, result);
+      emit(`Pulled ${result.snapshotProofs} proofs and ${result.entries} updates`, result);
       return result.position;
     };
     let position = await pull();

@@ -1,7 +1,7 @@
 export { blobPath, readBlob } from "./blobs.js";
 export { startBrowserCapture } from "./browser-capture.js";
 export type { BrowserCapture, BrowserCapturePage } from "./browser-capture.js";
-export { exportBundle, importBundle, manifestFor } from "./bundle.js";
+export { exportBundle, importBundle, manifestFor, verifyBundle } from "./bundle.js";
 export { captureDatabase } from "./database-capture.js";
 export type { DatabaseCaptureOptions, DatabaseRow } from "./database-capture.js";
 export { loadFeatureMap, parseFeatureFile } from "./feature-map.js";
@@ -17,3 +17,5 @@ export type { StoreOptions } from "./store.js";
 export { captureTerminal } from "./terminal-capture.js";
 export type { CaptureSink, TerminalCaptureOptions, TerminalResult } from "./terminal-capture.js";
 export { EvidenceWriter } from "./writer.js";
+export { renderHuman } from "./human.js";
+export { renderProofComment, renderProofHtml } from "./report.js";

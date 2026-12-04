@@ -16,7 +16,7 @@ export function canonical(value: unknown): string {
   });
 }
 
-export const limits = { eventBytes: 8_192, frameBytes: 2_000_000, runBytes: 64_000_000, captureBytes: 1_024 } as const;
+export const limits = { eventBytes: 8_192, frameBytes: 2_000_000, videoBytes: 6_000_000, runBytes: 64_000_000, captureBytes: 1_024 } as const;
 export const frameBudgetMs = 50;
 export const sampleSeries = {
   frame: { seriesId: 1, unit: "frame_ms" },
@@ -51,6 +51,17 @@ export const stamp = z.object({
   os: z.record(z.string(), z.string()).default({}),
 });
 
+export const namedChecks = z.array(z.object({ id, label: nonempty })).default([]).superRefine((items, context) => {
+  if (new Set(items.map((item) => item.id)).size !== items.length) context.addIssue({ code: "custom", message: "Duplicate check or entry-point id" });
+});
+
+export const testContext = z.object({
+  environment: z.enum(["local", "staging", "prod"]),
+  data: z.enum(["real", "seed", "fixture"]),
+  mocked: z.array(nonempty).default([]),
+});
+export const expectationReview = z.object({ before: nonempty, after: nonempty, acceptedBy: nonempty.optional() });
+
 export const feature = z.object({
   id: featureId,
   path: nonempty,
@@ -60,6 +71,9 @@ export const feature = z.object({
   entryPoint: z.string(),
   recipe: z.array(z.string()),
   sourcePaths: z.array(z.string()),
+  ways: namedChecks,
+  outcome: nonempty.optional(),
+  outcomeChecks: namedChecks,
 });
 export type Feature = z.infer<typeof feature>;
 export const featureMap = z.array(feature).min(1).superRefine((features, context) => {
@@ -77,6 +91,7 @@ export const startInput = z.object({
   skill: nonempty,
   agent: z.string().default("local"),
   captureLevel: captureLevel.default("events"),
+  context: testContext.optional(),
 });
 export type StartInput = z.input<typeof startInput>;
 
@@ -99,14 +114,16 @@ export function captured(source: z.infer<typeof captureSource>, value: string): 
 }
 
 export const entry = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("begin"), stepNo, atMs, featureId, recipeStepId: id, attempt: stepNo.default(1), surface, intent: nonempty, action: nonempty, expected: nonempty }),
+  z.object({ kind: z.literal("begin"), stepNo, atMs, featureId, recipeStepId: id, attempt: stepNo.default(1), surface, intent: nonempty, action: nonempty, expected: nonempty, way: id.optional(), check: id.optional() }),
+  z.object({ kind: z.literal("accept-check"), stepNo, by: nonempty }),
   z.object({ kind: z.literal("observe"), stepNo, atMs, observed: nonempty, result: resultState }),
-  z.object({ kind: z.literal("verdict"), featureId, state: verdictState, prerequisite: nonempty.optional(), reason: z.string().default(""), }),
+  z.object({ kind: z.literal("verdict"), featureId, state: verdictState, prerequisite: nonempty.optional(), reason: z.string().default(""), way: id.optional(), }),
   z.object({ kind: z.literal("event"), stepNo: stepNo.optional(), atMs, type: eventKind, capture: capture.optional(), summary: z.string().optional() }),
   z.object({ kind: z.literal("sample"), stepNo: stepNo.optional(), atMs, seriesId: stepNo, value: z.number().finite(), unit: nonempty }),
   z.object({ kind: z.literal("moment"), stepNo: stepNo.optional(), name: nonempty, durationMs: z.number().nonnegative(), budgetMs: z.number().nonnegative().optional(), outcome: z.enum(["ok", "abandoned", "error"]), machine: z.json(), tags: z.record(z.string(), z.string()).default({}) }),
   z.object({ kind: z.literal("link"), stepNo: stepNo.optional(), type: linkKind, externalId: nonempty, url: z.url().optional() }),
-  z.object({ kind: z.literal("screenshot"), stepNo, atMs, data: frameData, mediaType: frameMediaType }),
+  z.object({ kind: z.literal("screenshot"), stepNo, atMs, data: frameData, mediaType: frameMediaType, phase: z.enum(["before", "after"]).optional() }),
+  z.object({ kind: z.literal("video"), stepNo: stepNo.optional(), atMs, data: frameData, mediaType: z.enum(["video/webm", "video/mp4"]) }),
   z.object({ kind: z.literal("ring-frame"), stepNo: stepNo.optional(), atMs: elapsedMs, reason: keepReason, data: frameData, mediaType: frameMediaType }),
 ]);
 export type Entry = z.input<typeof entry>;

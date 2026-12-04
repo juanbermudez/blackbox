@@ -7,7 +7,8 @@ import { Catalog } from "./catalog.js";
 import type { Row } from "./catalog.js";
 import { deviceKey } from "./device.js";
 import { fileDigest, repoPath } from "./feature-map.js";
-import { canonical, captured, entry, id, limits, sha256, startInput, wallNs } from "./model.js";
+import { canonical, captured, entry, expectationReview, id, limits, namedChecks, sha256, startInput, wallNs } from "./model.js";
+import { shellArg, ToolError } from "./tool-errors.js";
 import type { CheckedEntry, Entry, StartInput } from "./model.js";
 
 export type StoreOptions = { directory: string; root: string; keyFile?: string };
@@ -56,7 +57,7 @@ export class EvidenceStore extends Catalog {
       }
       this.insert("run", {
         run_id: run.runId, device_id: device.id, device_seq: seq, instance_id: stamp.instance_id, status: "recording",
-        skill: run.skill, agent_json: canonical({ label: run.agent }), started_wall_ns: now, source_commit: stamp.build_commit,
+        skill: run.skill, agent_json: canonical({ label: run.agent, context: run.context }), started_wall_ns: now, source_commit: stamp.build_commit,
         feature_map_digest: sha256(canonical([...new Set(run.features.map((f) => `${f.path}:${f.fileDigest}`))].sort())), capture_level: run.captureLevel,
       });
       const key = this.run(run.runId).run_key;
@@ -65,7 +66,7 @@ export class EvidenceStore extends Catalog {
         this.insert("feature_ref", {
           run_key: key, feature_id: feature.id, feature_path: feature.path, subfeature_id: feature.subfeature,
           entry_point: feature.entryPoint, recipe_digest: sha256(canonical(feature.recipe)), feature_file_digest: feature.fileDigest,
-          recipe_json: canonical({ title: feature.title, steps: feature.recipe, sources }),
+          recipe_json: canonical({ title: feature.title, steps: feature.recipe, sources, ways: feature.ways, outcome: feature.outcome, outcomeChecks: feature.outcomeChecks }),
         });
       }
       this.write("UPDATE device SET next_seq=next_seq+1 WHERE device_id=?", device.id);
@@ -78,7 +79,7 @@ export class EvidenceStore extends Catalog {
     z.number().int().nonnegative().parse(dropped);
     this.transaction(() => {
       const run = this.run(runId);
-      if (run.manifest_digest !== null) throw new Error("Run is sealed");
+      if (run.manifest_digest !== null) throw new ToolError(`Run ${runId} is sealed`, "blackbox run start --run NEW_ID --doctor STAMP.json");
       const used = this.one(`SELECT
         (SELECT coalesce(sum(length(CAST(payload_json AS BLOB))),0) FROM event WHERE run_key=?) +
         (SELECT coalesce(sum(stored_bytes),0) FROM blob WHERE digest IN (SELECT digest FROM blob_ref WHERE run_key=?)) AS bytes`,
@@ -95,7 +96,7 @@ export class EvidenceStore extends Catalog {
   setAction(runId: string, stepNo: number, action: string) {
     return this.transaction(() => {
       const run = this.run(runId);
-      if (run.manifest_digest !== null) throw new Error("Run is sealed");
+      if (run.manifest_digest !== null) throw new ToolError(`Run ${runId} is sealed`, "blackbox run start --run NEW_ID --doctor STAMP.json");
       if (!this.write("UPDATE step SET action_json=? WHERE run_key=? AND step_no=? AND result IS NULL",
         canonical(action), run.run_key, stepNo).changes) throw new Error("Select an open step");
     });
@@ -115,13 +116,45 @@ export class EvidenceStore extends Catalog {
       : 0n;
     const offset = capturedOffset ?? (mono < previousOffset ? previousOffset : mono);
     switch (item.kind) {
-      case "begin":
+      case "begin": {
+        const recipe = this.recipe(key, item.featureId);
+        if (item.way && !recipe.ways.some(({ id }) => id === item.way)) {
+          throw new ToolError("Unknown entry point", `blackbox coverage ${shellArg(item.featureId)} --json`);
+        }
+        if (item.check && !recipe.outcomeChecks.some(({ id }) => id === item.check)) {
+          throw new ToolError("Unknown outcome check", `blackbox coverage ${shellArg(item.featureId)} --json`);
+        }
+        const failed = this.one(`SELECT s.expected_json FROM step s JOIN run r USING (run_key)
+          WHERE s.feature_id=? AND s.recipe_step_id=? AND s.result='fail'
+          AND (s.run_key=? AND s.attempt_no<? OR s.run_key<>? AND r.ended_wall_ns<=? AND r.manifest_digest IS NOT NULL)
+          ORDER BY s.run_key=? DESC, r.ended_wall_ns DESC, s.attempt_no DESC LIMIT 1`,
+          item.featureId, item.recipeStepId, key, item.attempt, key, started, key);
+        const before = failed ? z.string().parse(JSON.parse(String(failed.expected_json))) : undefined;
+        const accepted = before && before !== item.expected ? this.one(`SELECT 1 FROM step
+          WHERE run_key=? AND feature_id=? AND recipe_step_id=? AND attempt_no<?
+            AND json_extract(review_json,'$.before')=? AND json_extract(review_json,'$.after')=?
+            AND json_extract(review_json,'$.acceptedBy') IS NOT NULL LIMIT 1`,
+          key, item.featureId, item.recipeStepId, item.attempt, before, item.expected) : undefined;
+        const review = before && before !== item.expected && !accepted
+          ? canonical({ before, after: item.expected }) : null;
         this.insert("step", {
           run_key: key, step_no: item.stepNo, feature_id: item.featureId, recipe_step_id: item.recipeStepId, attempt_no: item.attempt,
           surface: item.surface, intent: item.intent, action_json: canonical(item.action), expected_json: canonical(item.expected), started_mono_ns: offset,
+          entry_way: item.way ?? (recipe.ways.length === 1 ? recipe.ways[0].id : null),
+          outcome_check: item.check ?? null, review_json: review,
         });
         this.recordEvent(run, budget, offset, wall, item.stepNo, "action", { summary: "Step began" });
         break;
+      }
+      case "accept-check": {
+        const row = this.one("SELECT review_json FROM step WHERE run_key=? AND step_no=?", key, item.stepNo);
+        if (typeof row?.review_json !== "string") throw new Error(`Step ${item.stepNo} has no changed expectation to accept`);
+        const review = expectationReview.parse(JSON.parse(row.review_json));
+        if (review.acceptedBy && review.acceptedBy !== item.by) throw new Error("The changed expectation already has a reviewer");
+        this.write("UPDATE step SET review_json=? WHERE run_key=? AND step_no=?",
+          canonical({ ...review, acceptedBy: item.by }), key, item.stepNo);
+        break;
+      }
       case "observe":
         if (!this.write(`UPDATE step SET observed_json=?, result=?, ended_mono_ns=max(started_mono_ns, ?)
           WHERE run_key=? AND step_no=? AND result IS NULL`, canonical(item.observed), item.result, offset, key, item.stepNo).changes) {
@@ -154,16 +187,36 @@ export class EvidenceStore extends Catalog {
       case "screenshot":
         if (run.capture_level !== "verdict") this.frame(run, budget, item, offset, wall);
         break;
+      case "video":
+        this.frame(run, budget, item, offset, wall);
+        break;
       case "ring-frame":
         if (run.capture_level === "frames") this.frame(run, budget, item, offset, wall);
         break;
       case "verdict": {
         const steps = this.all("SELECT * FROM step WHERE run_key=? AND feature_id=? ORDER BY attempt_no, step_no", key, item.featureId);
+        const latest = new Map(steps.map((step) => [step.recipe_step_id, step]));
+        const recipe = this.recipe(key, item.featureId);
+        const byCheck = new Map([...latest.values()].flatMap((step) => step.outcome_check ? [[step.outcome_check, step.result]] : []));
+        const passedChecks = recipe.outcomeChecks.filter(({ id }) => byCheck.get(id) === "pass");
+        if (item.way && !recipe.ways.some(({ id }) => id === item.way))
+          throw new ToolError("Unknown entry point", `blackbox coverage ${shellArg(item.featureId)} --json`);
         if (item.state === "verified-live") {
-          const latest = new Map(steps.map((step) => [step.recipe_step_id, step.result]));
-          if (Number(run.events_lost) || steps.some((step) => step.result === null) || !latest.size || [...latest.values()].some((result) => result !== "pass")) {
-            throw new Error("verified-live requires a complete run with passing steps for this feature");
+          const changed = [...latest.values()].find((step) => typeof step.review_json === "string" &&
+            !expectationReview.parse(JSON.parse(step.review_json)).acceptedBy);
+          if (changed) throw new ToolError(`Step ${changed.step_no}: the check was changed before this passed`,
+            `after human approval, blackbox accept-check --run ${shellArg(String(run.run_id))} --step ${changed.step_no} --by REVIEWER`);
+          const failed = [...latest.values()].find((step) => step.result !== "pass");
+          if (Number(run.events_lost) || steps.some((step) => step.result === null) || !latest.size || failed) {
+            const fix = failed?.result ? `blackbox step begin --feature ${shellArg(item.featureId)} --recipe ${shellArg(String(failed.recipe_step_id))} --attempt ${Number(failed.attempt_no) + 1} --help`
+              : `blackbox verdict blocked --feature ${shellArg(item.featureId)} --prerequisite REASON`;
+            throw new ToolError("verified-live requires a complete run with passing steps for this feature", fix);
           }
+          const missing = recipe.outcomeChecks.find(({ id }) => byCheck.get(id) !== "pass");
+          if (missing) throw new ToolError(`Outcome check not passed: ${missing.id}`,
+            `blackbox step begin --feature ${shellArg(item.featureId)} --check ${shellArg(missing.id)} --help`);
+          if (item.way && ![...latest.values()].some((step) => step.entry_way === item.way))
+            throw new ToolError("The named entry point was not driven", `blackbox step begin --feature ${shellArg(item.featureId)} --way ${shellArg(item.way)} --help`);
         }
         const previous = this.one(`SELECT v.verdict_id, v.created_ns FROM verdict v WHERE run_key=? AND feature_id=?
           ORDER BY created_ns DESC, verdict_id DESC LIMIT 1`, key, item.featureId);
@@ -171,12 +224,19 @@ export class EvidenceStore extends Catalog {
         this.insert("verdict", {
           verdict_id: randomUUID(), run_key: key, feature_id: item.featureId, state: item.state,
           prerequisite: item.prerequisite ?? null, policy_version: "1", basis_digest: stepsDigest(steps),
+          checks_json: recipe.outcomeChecks.length || item.way ? canonical({ passed: passedChecks, way: item.way }) : null,
           reason_json: canonical(item.reason), supersedes_verdict_id: previous?.verdict_id ?? null,
           created_ns: last >= wall ? last + 1n : wall,
         });
         break;
       }
     }
+  }
+
+  private recipe(key: Row["run_key"], feature: string) {
+    const row = this.one("SELECT recipe_json FROM feature_ref WHERE run_key=? AND feature_id=?", key, feature);
+    if (typeof row?.recipe_json !== "string") throw new ToolError("Feature does not belong to this run", "blackbox map sync DIRECTORY");
+    return z.object({ ways: namedChecks, outcomeChecks: namedChecks }).parse(JSON.parse(row.recipe_json));
   }
 
   private lose(run: Row) {
@@ -196,16 +256,16 @@ export class EvidenceStore extends Catalog {
     budget.left -= bytes;
   }
 
-  private frame(run: Row, budget: { left: number }, item: Extract<CheckedEntry, { kind: "screenshot" | "ring-frame" }>, mono: bigint, wall: bigint) {
-    if (!item.data.byteLength || item.data.byteLength > limits.frameBytes) { this.lose(run); return; }
+  private frame(run: Row, budget: { left: number }, item: Extract<CheckedEntry, { kind: "screenshot" | "ring-frame" | "video" }>, mono: bigint, wall: bigint) {
+    if (!item.data.byteLength || item.data.byteLength > (item.kind === "video" ? limits.videoBytes : limits.frameBytes)) { this.lose(run); return; }
     const digest = sha256(item.data);
     const existing = this.one("SELECT media_type FROM blob WHERE digest=?", digest);
     if (existing && existing.media_type !== item.mediaType) throw new Error("Blob media type conflict");
-    const role = item.kind === "screenshot" ? "step-screenshot" : "ring-frame";
+    const role = item.kind === "screenshot" ? item.phase === "before" ? "step-before" : "step-screenshot" : item.kind;
     const stepNo = item.stepNo ?? null;
-    const keptBecause = item.kind === "screenshot" ? "checkpoint" : item.reason === "missed-budget" ? "budget-miss" : item.reason;
+    const keptBecause = item.kind !== "ring-frame" ? "checkpoint" : item.reason === "missed-budget" ? "budget-miss" : item.reason;
     if (this.one(`SELECT 1 FROM blob_ref WHERE run_key=? AND step_no IS ? AND role=? AND digest=?
-      AND (?='step-screenshot' OR mono_ns=?)`, run.run_key, stepNo, role, digest, role, mono)) return;
+      AND (? IN ('step-screenshot','step-before') OR mono_ns=?)`, run.run_key, stepNo, role, digest, role, mono)) return;
     const reused = this.one("SELECT 1 FROM blob_ref WHERE run_key=? AND digest=? LIMIT 1", run.run_key, digest);
     if (!reused && item.data.byteLength > budget.left) { this.lose(run); return; }
     if (!reused) putBlob(this.directory, digest, item.data);

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
+import { shellArg, ToolError } from "./tool-errors.js";
 
 export type Row = Record<string, SQLOutputValue>;
 
@@ -18,7 +19,7 @@ export const tables = {
 export type RunTable = keyof typeof tables;
 
 const schema = new URL("../schema.sql", import.meta.url);
-const currentVersion = 3n;
+const currentVersion = 4n;
 const replicaSchema = `
   CREATE TABLE sync_replica (
     remote_id TEXT PRIMARY KEY REFERENCES remote(remote_id)
@@ -61,7 +62,7 @@ export class Catalog {
       if (version[0] < 3 || (version[0] === 3 && version[1] < 37)) throw new Error("SQLite 3.37 or newer is required");
       if (!readOnly) this.initialize();
       const catalogVersion = this.one("PRAGMA user_version")?.user_version;
-      if (catalogVersion !== currentVersion && !(readOnly && (catalogVersion === 1n || catalogVersion === 2n))) {
+      if (catalogVersion !== currentVersion && !(readOnly && (typeof catalogVersion === "bigint" && catalogVersion >= 1n && catalogVersion < currentVersion))) {
         throw new Error("Unsupported evidence database version");
       }
     } catch (error) {
@@ -78,10 +79,12 @@ export class Catalog {
       this.transaction(() => {
         if (this.one("PRAGMA user_version")?.user_version !== 2n) return;
         this.db.exec(replicaSchema);
-        this.db.exec(`PRAGMA user_version=${currentVersion}`);
+        this.db.exec("PRAGMA user_version=3");
       }, true);
+      this.migrateProofMetadata();
       return;
     }
+    if (version === 3n) { this.migrateProofMetadata(); return; }
     if (version !== 0n) return;
     this.transaction(() => {
       if (this.one("PRAGMA user_version")?.user_version !== 0n) return;
@@ -97,6 +100,26 @@ export class Catalog {
       }
       this.db.exec(`PRAGMA user_version=${currentVersion}`);
     });
+  }
+
+  private migrateProofMetadata() {
+    this.transaction(() => {
+      if (this.one("PRAGMA user_version")?.user_version !== 3n) return;
+      this.db.exec(`ALTER TABLE step ADD COLUMN entry_way TEXT;
+        ALTER TABLE step ADD COLUMN outcome_check TEXT;
+        ALTER TABLE step ADD COLUMN review_json TEXT CHECK (review_json IS NULL OR json_valid(review_json));
+        ALTER TABLE verdict ADD COLUMN checks_json TEXT CHECK (checks_json IS NULL OR json_valid(checks_json));`);
+      const table = this.one("SELECT sql FROM sqlite_schema WHERE type='table' AND name='blob_ref'")?.sql;
+      const declaration = /^CREATE TABLE (?:"blob_ref"|blob_ref) \(/u;
+      if (typeof table !== "string" || !declaration.test(table) || !table.includes("'step-screenshot', 'ring-frame'"))
+        throw new Error("Unexpected blob reference table in evidence database version 3");
+      const objects = this.all("SELECT sql FROM sqlite_schema WHERE tbl_name='blob_ref' AND type IN ('index','trigger') AND sql IS NOT NULL");
+      this.db.exec(table.replace(declaration, "CREATE TABLE new_blob_ref (")
+        .replace("'step-screenshot', 'ring-frame'", "'step-screenshot', 'step-before', 'ring-frame'"));
+      this.db.exec("INSERT INTO new_blob_ref SELECT * FROM blob_ref; DROP TABLE blob_ref; ALTER TABLE new_blob_ref RENAME TO blob_ref");
+      for (const object of objects) this.db.exec(String(object.sql));
+      this.db.exec(`PRAGMA user_version=${currentVersion}`);
+    }, true);
   }
 
   private migrateRunIdentity() {
@@ -167,7 +190,8 @@ export class Catalog {
       return row;
     }
     const active = this.all("SELECT * FROM run WHERE manifest_digest IS NULL LIMIT 2");
-    if (active.length !== 1) throw new Error("Select a recording run with --run or EVIDENCE_RUN");
+    if (active.length === 0) throw new ToolError("No recording run is open", "blackbox run start --doctor STAMP.json");
+    if (active.length > 1) throw new ToolError("Multiple runs are open", `export EVIDENCE_RUN=${shellArg(String(active[0].run_id))} or set it to the intended run ID`);
     return active[0];
   }
 }

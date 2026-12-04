@@ -73,9 +73,25 @@ export function parseFeatureFile(path: string, content: string | Buffer): Featur
     const title = /^#\s+(.+)$/mu.exec(body)?.[1] ?? file;
     rows.set(file, { title, recipe: drives.length ? drives : [body.trim()] });
   }
-  return [...rows].map(([subfeature, row]) => ({
-    ...row, id: `${file}#${subfeature}`, path, subfeature, fileDigest: sha256(content), entryPoint, sourcePaths,
-  }));
+  const named = (text: string) => [...text.matchAll(/^\s*[-*]\s+(?:`([\w.-]+)`\s*[-–:]?\s*)?(.+)$/gmu)]
+    .flatMap(([, key, label]) => {
+      const name = key ?? slug(label);
+      return name ? [{ id: name, label: label.trim() }] : [];
+    });
+  const perFeature = (text: string, subfeature: string) => {
+    const headings = [...text.matchAll(/^###\s+`?([\w.-]+)`?\s*$/gmu)];
+    if (!headings.length) return text;
+    const index = headings.findIndex((heading) => heading[1] === subfeature);
+    return index < 0 ? "" : text.slice(headings[index].index + headings[index][0].length, headings[index + 1]?.index).trim();
+  };
+  return [...rows].map(([subfeature, row]) => {
+    const paths = sections.get("entry points") ?? entryPoint;
+    const ways = named(perFeature(paths, subfeature));
+    const outcome = perFeature(sections.get("user outcome") ?? sections.get("outcome") ?? "", subfeature);
+    return { ...row, id: `${file}#${subfeature}`, path, subfeature, fileDigest: sha256(content), entryPoint, sourcePaths, ways,
+      outcome: outcome && !outcome.startsWith("-") ? outcome : undefined,
+      outcomeChecks: named(perFeature(sections.get("outcome checks") ?? "", subfeature)) };
+  });
 }
 
 export function loadFeatureMap(root: string, directory: string): Feature[] {

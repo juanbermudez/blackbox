@@ -17,7 +17,7 @@ export interface BrowserCaptureSink {
   frame(input: Image): unknown;
   sample(input: StepTimed & { frameMs: number }): unknown;
   trigger(input: StepTimed & { reason: BrowserCaptureReason }): unknown;
-  screenshot(input: Image & { stepNo: number }): unknown;
+  screenshot(input: Image & { stepNo: number; phase?: "before" | "after" }): unknown;
   event(input: StepTimed & { type: "console_error" | "anomaly"; summary: string }): unknown;
   drop?(count: number): unknown;
 }
@@ -25,7 +25,7 @@ export interface BrowserCaptureSink {
 export interface BrowserCapture {
   setStep(stepNo?: number): void;
   /** Queue a masked screenshot, optionally waiting before changing the page. */
-  checkpoint(stepNo: number): Promise<void>;
+  checkpoint(stepNo: number, phase?: "before" | "after"): Promise<void>;
   trigger(reason: BrowserCaptureReason, stepNo?: number): void;
   stop(): Promise<void>;
 }
@@ -167,7 +167,7 @@ export async function startBrowserCapture<Locator>(
   const startedAt = now();
   const steps: StepTimed[] = [{ atMs: startedAt }];
   const mask = [page.locator(privateElements)];
-  const checkpoints: number[] = [];
+  const checkpoints: { step: number; phase?: "before" | "after" }[] = [];
   let stepNo: number | undefined;
   let stopping = false;
   let timingClosed = false;
@@ -214,7 +214,8 @@ export async function startBrowserCapture<Locator>(
     return poll;
   }
 
-  async function takeImage(step?: number) {
+  async function takeImage(checkpoint?: (typeof checkpoints)[number]) {
+    const step = checkpoint?.step;
     const atMs = now();
     let data: Uint8Array;
     try {
@@ -235,7 +236,7 @@ export async function startBrowserCapture<Locator>(
       : new Uint8Array(data);
     const image: Image = { atMs, data: bytes, mediaType: "image/jpeg" };
     if (step === undefined) capture.frame(image);
-    else capture.screenshot({ ...image, stepNo: step });
+    else capture.screenshot({ ...image, stepNo: step, phase: checkpoint?.phase });
 }
   function scheduleImage(periodic: boolean) {
     if (images) return images;
@@ -303,14 +304,14 @@ export async function startBrowserCapture<Locator>(
       steps.push({ atMs: now(), stepNo });
       if (steps.length > 256) steps.shift();
     },
-    checkpoint(step) {
+    checkpoint(step, phase) {
       if (stopping) return Promise.resolve();
       if (checkpoints.length >= 32) {
         capture.drop?.(1);
         report("Browser checkpoint queue full", now(), step);
         return Promise.resolve();
       }
-      checkpoints.push(step);
+      checkpoints.push({ step, phase });
       return scheduleImage(false);
     },
     trigger(reason, step = stepNo) {

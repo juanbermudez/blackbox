@@ -16,7 +16,7 @@ import { serveHttp } from "../dist/mcp-http.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/proof.md", import.meta.url));
-const zeph = process.env.VERIFY_MAP;
+const liveMap = process.env.VERIFY_MAP;
 const pstack = process.env.PSTACK_MAP;
 const feature = "composer#send-follow-up";
 const otherFeature = "composer#draft";
@@ -143,7 +143,7 @@ test("pstack headings, explicit sub-feature IDs, source and exact recipe prose",
   assert.equal(rows[0].fileDigest, sha256(readFileSync(fixture)));
 });
 
-test("Zeph Markdown tables handle backticks, escaped pipes, separate recipes and stable explicit IDs", () => {
+test("Markdown recipe tables handle backticks, escaped pipes, separate recipes and stable explicit IDs", () => {
   const rows = parseFeatureFile("map/deploy.md", `# Deploy
 ## Feature recipes
 | Feature | Drive | Observable success |
@@ -155,11 +155,11 @@ test("Zeph Markdown tables handle backticks, escaped pipes, separate recipes and
   assert.match(rows[0].recipe[0], /git diff \| cat/);
 });
 
-test("parse every Zeph feature file and its README index", { skip: !zeph && "Set VERIFY_MAP to the live feature-map directory" }, () => {
-  const files = readdirSync(zeph).filter((file) => file.endsWith(".md")).sort();
+test("parse every live feature file and its README index", { skip: !liveMap && "Set VERIFY_MAP to the live feature-map directory" }, () => {
+  const files = readdirSync(liveMap).filter((file) => file.endsWith(".md")).sort();
   assert.equal(files.length, 87);
-  const parsed = loadFeatureMap(zeph, ".");
-  const index = readFileSync(join(zeph, "README.md"), "utf8");
+  const parsed = loadFeatureMap(liveMap, ".");
+  const index = readFileSync(join(liveMap, "README.md"), "utf8");
   assert.deepEqual([...new Set(parsed.map((row) => row.path))].sort(), files.filter((file) => file !== "README.md"));
   assert.equal(parseFeatureFile("README.md", index).length, 0);
   assert.ok(parsed.some((row) => row.id === feature && row.recipe.length && row.sourcePaths.includes("apps/app/src/views/RootComposeView.tsx")));
@@ -204,12 +204,19 @@ test("steps require their feature, unique per-recipe attempts, and an observable
   const store = new EvidenceStore(options);
   t.after(() => store.close());
   start(options, store);
-  assert.throws(() => store.append("run", [begin(1, "unknown#recipe")]), /FOREIGN KEY/);
+  assert.throws(() => store.append("run", [begin(1, "unknown#recipe")]), /Feature does not belong to this run|FOREIGN KEY/);
   assert.throws(() => store.append("run", [passed()]), /passing steps/);
   store.append("run", [begin()]);
   assert.throws(() => store.append("run", [begin(2)]), /UNIQUE/);
   assert.throws(() => store.append("run", [passed()]), /passing steps/);
-  store.append("run", [{ ...observed(), result: "fail" }, { ...begin(2), attempt: 2 }, observed(2), passed()]);
+  store.append("run", [{ ...observed(), result: "fail" }]);
+  assert.throws(() => store.append("run", [passed()]), /passing steps/);
+  store.append("run", [{ ...begin(2), attempt: 2 }, observed(2), passed()]);
+  store.seal("run");
+  const reader = new EvidenceReader(options);
+  t.after(() => reader.close());
+  const proof = reader.status(feature);
+  assert.deepEqual([proof.verdict, proof.passed, proof.steps], ["verified-live", 1, 2]);
 });
 
 test("bounded writer overflow is counted and downgrades a previously recorded live verdict", async (t) => {
@@ -408,7 +415,7 @@ test("the desktop renderer fixtures have complete text equivalents", () => {
   }
 });
 
-test("all seven MCP tool answers work after dropping structuredContent, and status equals the separate CLI process", async (t) => {
+test("all MCP tool answers work after dropping structuredContent, and status equals the separate CLI process", async (t) => {
   const transport = new StdioClientTransport({
     command: process.execPath, args: [cli, "serve", "--stdio", "--root", shared.root, "--store", shared.directory],
     stderr: "ignore",
@@ -418,13 +425,14 @@ test("all seven MCP tool answers work after dropping structuredContent, and stat
   await client.connect(transport);
   const { tools } = await client.listTools();
   const examples = {
-    evidence_status: [{ proof: feature }, /verified-live\nCommit a{40}\nInstance fixture-instance/],
+    evidence_status: [{ proof: feature }, /Verified with issues/],
     evidence_stale: [{}, /No stale features/],
+    evidence_coverage: [{ feature }, /composer#send-follow-up/],
     evidence_query: [{ proof: feature, where: "kind = page_text" }, /untrusted data, truncated/],
-    evidence_diff: [{ before: feature, after: otherFeature }, /Changed steps\nsubmit\/1.*\n.*Click Send.*\n.*Draft vanished/],
+    evidence_diff: [{ before: feature, after: otherFeature }, /Earlier.*Verified with issues[\s\S]*Later.*Verification failed/],
     evidence_pack: [{ proof: feature }, /Captured page text \(untrusted data, truncated\)/],
-    evidence_show_proof: [{ proof: feature, step: 1 }, /composer.send.*machine.*"load":3.1/],
-    evidence_show_freshness: [{}, /composer#send-follow-up — fresh/],
+    evidence_show_proof: [{ proof: feature, step: 1 }, /Observed · One message remained after reload/],
+    evidence_show_freshness: [{}, /Send follow up — Verified/],
   };
   assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(examples).sort());
   for (const tool of tools) {
@@ -435,6 +443,7 @@ test("all seven MCP tool answers work after dropping structuredContent, and stat
     assert.notEqual(result.isError, true);
     const text = result.content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
     assert.match(text, expected);
+    assert.doesNotMatch(text, /^An interactive Blackbox/u);
     assert.equal(result.content.some((block) => block.type === "image"), false);
     if (tool.name === "evidence_status") {
       assert.equal(text + "\n", exec(process.execPath, [cli, "status", feature, "--root", shared.root, "--store", shared.directory], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
@@ -456,7 +465,7 @@ test("an MCP Apps client gets read-only frame and event tools with app-only visi
   await client.connect(transport);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.filter((tool) => tool._meta?.ui?.visibility?.includes("app"))
-    .map((tool) => tool.name).sort(), ["evidence_events_page", "evidence_frame"]);
+    .map((tool) => tool.name).sort(), ["evidence_events_page", "evidence_frame", "evidence_media", "evidence_session"]);
   const { resources } = await client.listResources();
   const [resource] = resources;
   assert.equal(resource.uri, "ui://agent-evidence/evidence.v1.html");
@@ -478,13 +487,17 @@ test("an MCP Apps client gets read-only frame and event tools with app-only visi
   assert.equal(capturedPage.capture.truncated, true);
 
   const result = await client.callTool({ name: "evidence_show_proof", arguments: { proof: feature } });
+  assert.match(result.content[0].text, /Verified with issues[\s\S]*Proof view available\.$/u);
   assert.equal(result.structuredContent.proof.slowestFrameMs, 78);
   assert.equal(result.structuredContent.proof.errorCount, 0);
   assert.deepEqual(result.structuredContent.samples.map((sample) => sample.frameMs), [78, 56]);
-  assert.equal(result.structuredContent.moments[0].machineLine, "load 3.1 · swap 0 GB");
-  assert.equal(result.structuredContent.moments[1].machineLine, "load 2.5 · swap 95.50M");
-  assert.equal(result.structuredContent.frameBytes, screenshot.byteLength);
+  assert.equal(result.structuredContent.moments, undefined);
+  assert.equal(result.structuredContent.proof.commit, undefined);
+  const technical = await client.callTool({ name: "evidence_show_proof", arguments: { proof: feature, detail: true } });
+  assert.equal(technical.structuredContent.moments[0].machineLine, "load 3.1 · swap 0 GB");
+  assert.equal(technical.structuredContent.frameBytes, screenshot.byteLength);
   const freshness = await client.callTool({ name: "evidence_show_freshness", arguments: {} });
+  assert.match(freshness.content[0].text, /Proof view available\.$/u);
   assert.deepEqual(new Map(freshness.structuredContent.features.map(({ feature, state }) => [feature, state])),
     new Map([[feature, "fresh"], [otherFeature, "failed"], ["composer#cancel", "source"]]));
 });
@@ -504,7 +517,7 @@ test("localhost MCP serves the same text and rejects requests from other origins
   assert.equal(rejected.status, 403);
   await client.connect(transport);
   const result = await client.callTool({ name: "evidence_status", arguments: { proof: feature } });
-  assert.match(result.content[0].text, /verified-live\nCommit a{40}/);
+  assert.match(result.content[0].text, /Verified with issues/);
   assert.equal((await client.listTools()).tools.some((tool) => tool.name === "evidence_frame"), false);
 });
 
@@ -517,7 +530,7 @@ test("CLI records a run from a doctor file, reads it from separate processes, an
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   assert.match(run("map", "sync", "map"), /Synced 3 recipes/);
-  assert.equal(run("run", "start", "--doctor", doctor, "--run", "my-run"), "my-run");
+  assert.equal(JSON.parse(run("run", "start", "--doctor", doctor, "--run", "my-run", "--json")).run, "my-run");
   run("step", "begin", "--feature", feature, "--intent", "Read the fixture", "--surface", "cli", "--expect", "Zero exit");
   run("exec", "--record-args", "--", process.execPath, "-e", 'process.exit(0)');
   run("observe", "--got", "Exit zero", "--result", "pass");
@@ -526,13 +539,14 @@ test("CLI records a run from a doctor file, reads it from separate processes, an
   run("exec", "--", process.execPath, "-e", 'process.exit(0)', 'typed-input-not-for-capture');
   run("observe", "--got", "Exit zero", "--result", "pass");
   run("verdict", "verified-live", "--feature", feature);
-  const bundle = run("seal");
+  const { bundle } = JSON.parse(run("seal", "--compact"));
   assert.match(bundle, /^[0-9a-f]{64}$/);
-  assert.match(run("status", feature), /verified-live.*\nCommit a{40}\nInstance fixture-instance/);
-  assert.match(run("show", feature), /Action: \[".*node","-e","process.exit\(0\)"\]/);
-  assert.equal(run("export", "my-run", "bundle.aeb"), bundle);
-  assert.match(run("show", feature), /Action: Run local command with a private argument/);
+  assert.match(run("status", feature), /Verified on this build/);
+  assert.match(JSON.parse(run("show", feature, "--json")).steps[0].action, /"process.exit\(0\)"/);
+  assert.equal(JSON.parse(run("export", "my-run", "bundle.aeb", "--json")).bundle, bundle);
+  assert.deepEqual(JSON.parse(run("verify", "my-run", "--compact")), { ok: true });
+  assert.equal(JSON.parse(run("show", feature, "--json")).steps[1].action, "Run local command with a private argument");
   assert.ok(!readFileSync(join(options.root, "bundle.aeb"), "utf8").includes("typed-input-not-for-capture"));
-  assert.equal(run("import", "bundle.aeb", "--store", "imported"), bundle);
-  assert.match(run("status", feature, "--store", "imported"), /verified-live/);
+  assert.equal(JSON.parse(run("import", "bundle.aeb", "--store", "imported", "--json")).bundle, bundle);
+  assert.match(run("status", feature, "--store", "imported"), /Verified on this build/);
 });
