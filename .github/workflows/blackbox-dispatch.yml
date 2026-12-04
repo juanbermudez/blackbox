@@ -10,6 +10,6 @@ permissions:
 
 jobs:
   evidence:
-    uses: juanbermudez/blackbox/.github/workflows/agent-evidence-reusable.yml@5cbb7eae4d5281d7e60d539c10f738aa473c4fa1
+    uses: juanbermudez/blackbox/.github/workflows/agent-evidence-reusable.yml@c05d8fc1d044459d4002b153e6225a093022df9a
     with:
-      signer-digest: 5cbb7eae4d5281d7e60d539c10f738aa473c4fa1
+      signer-digest: c05d8fc1d044459d4002b153e6225a093022df9a
