@@ -1,0 +1,15 @@
+name: Publish a signed Blackbox pilot proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  evidence:
+    uses: juanbermudez/blackbox/.github/workflows/agent-evidence-reusable.yml@5cbb7eae4d5281d7e60d539c10f738aa473c4fa1
+    with:
+      signer-digest: 5cbb7eae4d5281d7e60d539c10f738aa473c4fa1
