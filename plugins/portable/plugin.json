@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-evidence",
+  "version": "0.1.0",
+  "description": "Read signed feature verification evidence from a local repository.",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "Blackbox",
+        "shortDescription": "Read local feature verification evidence"
+      }
+    }
+  }
+}

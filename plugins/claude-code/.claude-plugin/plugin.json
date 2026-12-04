@@ -1,0 +1,8 @@
+{
+  "name": "agent-evidence",
+  "displayName": "Blackbox",
+  "version": "0.1.0",
+  "description": "Read local feature verification evidence and open proof timelines and freshness maps.",
+  "author": { "name": "Juan Bermudez" },
+  "license": "MIT"
+}

@@ -1,0 +1,249 @@
+[
+  {
+    "name": "Inline proof",
+    "model": {
+      "kind": "ProofCard",
+      "version": 1,
+      "feature": "composer#send-follow-up",
+      "proof": "fixture-follow-up",
+      "run": "fixture-run",
+      "verdict": "verified-live",
+      "runState": "sealed",
+      "bundle": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "eventsLost": 0,
+      "commit": "a1c9e4f101234567890123456789012345678901",
+      "dirty": false,
+      "instance": "fixture-instance",
+      "prerequisite": null,
+      "reason": "",
+      "passed": 5,
+      "steps": 5,
+      "slowestFrameMs": 184,
+      "frameBudgetMs": 50,
+      "errorCount": 0
+    },
+    "expectedText": [
+      "composer#send-follow-up",
+      "verified-live",
+      "5",
+      "184",
+      "0"
+    ]
+  },
+  {
+    "name": "Proof timeline",
+    "model": {
+      "kind": "Timeline",
+      "version": 1,
+      "proof": {
+        "kind": "ProofCard",
+        "version": 1,
+        "feature": "composer#send-follow-up",
+        "proof": "fixture-follow-up",
+        "run": "fixture-run",
+        "verdict": "verified-live",
+        "runState": "sealed",
+        "bundle": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "eventsLost": 0,
+        "commit": "a1c9e4f101234567890123456789012345678901",
+        "dirty": false,
+        "instance": "fixture-instance",
+        "prerequisite": null,
+        "reason": "",
+        "passed": 5,
+        "steps": 5,
+        "slowestFrameMs": 184,
+        "frameBudgetMs": 50,
+        "errorCount": 0
+      },
+      "steps": [
+        {
+          "step": 1,
+          "recipeStep": "step-1",
+          "attempt": 1,
+          "surface": "browser",
+          "intent": "Open the thread",
+          "action": "Open the thread",
+          "expected": "Visible result",
+          "observed": "Visible result",
+          "result": "pass",
+          "fromMs": 0,
+          "toMs": 600
+        },
+        {
+          "step": 2,
+          "recipeStep": "step-2",
+          "attempt": 1,
+          "surface": "browser",
+          "intent": "Type a follow-up",
+          "action": "Type a follow-up",
+          "expected": "Visible result",
+          "observed": "Visible result",
+          "result": "pass",
+          "fromMs": 1000,
+          "toMs": 1600
+        },
+        {
+          "step": 3,
+          "recipeStep": "step-3",
+          "attempt": 1,
+          "surface": "browser",
+          "intent": "Send",
+          "action": "Send",
+          "expected": "Visible result",
+          "observed": "Visible result",
+          "result": "pass",
+          "fromMs": 2000,
+          "toMs": 2600
+        },
+        {
+          "step": 4,
+          "recipeStep": "step-4",
+          "attempt": 1,
+          "surface": "browser",
+          "intent": "Read the submitted message",
+          "action": "Read the submitted message",
+          "expected": "Visible result",
+          "observed": "Visible result",
+          "result": "pass",
+          "fromMs": 3000,
+          "toMs": 3600
+        },
+        {
+          "step": 5,
+          "recipeStep": "step-5",
+          "attempt": 1,
+          "surface": "browser",
+          "intent": "Reload and read back",
+          "action": "Reload and read back",
+          "expected": "Visible result",
+          "observed": "Visible result",
+          "result": "pass",
+          "fromMs": 4000,
+          "toMs": 4600
+        }
+      ],
+      "moments": [
+        {
+          "step": 3,
+          "name": "Send",
+          "durationMs": 184,
+          "budgetMs": 50,
+          "outcome": "ok",
+          "machine": "{\"load\":3.1,\"swap\":0}",
+          "tags": "{}"
+        }
+      ],
+      "links": [],
+      "frameCount": 9,
+      "frameBytes": 1048576,
+      "samples": [
+        {
+          "atMs": 0,
+          "frameMs": 18
+        },
+        {
+          "atMs": 500,
+          "frameMs": 21
+        },
+        {
+          "atMs": 1000,
+          "frameMs": 18
+        },
+        {
+          "atMs": 1500,
+          "frameMs": 25
+        },
+        {
+          "atMs": 2000,
+          "frameMs": 29
+        },
+        {
+          "atMs": 2500,
+          "frameMs": 184
+        },
+        {
+          "atMs": 3000,
+          "frameMs": 17
+        },
+        {
+          "atMs": 3500,
+          "frameMs": 22
+        },
+        {
+          "atMs": 4000,
+          "frameMs": 18
+        },
+        {
+          "atMs": 4500,
+          "frameMs": 21
+        }
+      ]
+    },
+    "expectedText": [
+      "composer#send-follow-up",
+      "184",
+      "Reload and read back",
+      "9"
+    ]
+  },
+  {
+    "name": "Feature freshness",
+    "model": {
+      "kind": "FreshnessMap",
+      "version": 1,
+      "since": null,
+      "features": [
+        {
+          "feature": "composer#send-follow-up",
+          "state": "fresh",
+          "proof": "fixture-follow-up",
+          "commit": "a1c9e4f101234567890123456789012345678901",
+          "recipeChanged": false,
+          "changedFiles": []
+        },
+        {
+          "feature": "search#results",
+          "state": "stale",
+          "proof": "fixture-search",
+          "commit": "a1c9e4f101234567890123456789012345678901",
+          "recipeChanged": false,
+          "changedFiles": [
+            "apps/search.ts"
+          ]
+        },
+        {
+          "feature": "composer#edit",
+          "state": "source",
+          "proof": null,
+          "commit": null,
+          "recipeChanged": false,
+          "changedFiles": []
+        },
+        {
+          "feature": "mobile#join",
+          "state": "blocked",
+          "proof": "fixture-mobile",
+          "commit": "a1c9e4f101234567890123456789012345678901",
+          "recipeChanged": false,
+          "changedFiles": [],
+          "prerequisite": "Signed-in device fixture"
+        },
+        {
+          "feature": "threads#archive",
+          "state": "failed",
+          "proof": "fixture-archive",
+          "commit": "a1c9e4f101234567890123456789012345678901",
+          "recipeChanged": false,
+          "changedFiles": []
+        }
+      ]
+    },
+    "expectedText": [
+      "composer#send-follow-up",
+      "search#results",
+      "apps/search.ts",
+      "Signed-in device fixture"
+    ]
+  }
+]

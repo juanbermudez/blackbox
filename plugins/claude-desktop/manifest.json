@@ -1,0 +1,30 @@
+{
+  "manifest_version": "0.3",
+  "name": "agent-evidence",
+  "display_name": "Blackbox",
+  "version": "0.1.0",
+  "description": "Read signed feature verification evidence from a local repository.",
+  "author": { "name": "Juan Bermudez" },
+  "license": "MIT",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/dist/cli.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/dist/cli.js", "serve", "--stdio", "--root", "${user_config.repository}"]
+    }
+  },
+  "compatibility": {
+    "runtimes": { "node": ">=22.19.0" }
+  },
+  "tools_generated": true,
+  "user_config": {
+    "repository": {
+      "type": "directory",
+      "title": "Evidence repository",
+      "description": "Repository containing the local .evidence store.",
+      "required": true
+    }
+  }
+}
