@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: juanbermudez/blackbox
-          ref: 541af8464ab59846335426a6e279f206bafcaf7f
+          ref: 28117800799a8485601e028c18e129354f736213
           persist-credentials: false
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -52,7 +52,7 @@ jobs:
           --source-digest "$GITHUB_SHA"
           --signer-workflow juanbermudez/blackbox/.github/workflows/agent-evidence-reusable.yml
           --signer-digest "$BLACKBOX_SIGNER_DIGEST"
-      - name: Publish and read back the pull request comment
+      - name: Publish the attested proof
         run: >-
           node scripts/ci-publish.mjs --publication "$RUNNER_TEMP/blackbox-publication.json"
           --origin https://blackbox.zeph.computer --audience https://blackbox.zeph.computer/auth/github/exchange
