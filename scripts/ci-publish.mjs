@@ -8,6 +8,8 @@ import { HubClient } from "../dist/sync-client.js";
 import { publicationSchema } from "../dist/sync-protocol.js";
 import { preparePublication } from "../dist/sync-scrub.js";
 
+class CiPublishError extends Error {}
+
 const feature = "composer#send-follow-up";
 const { values } = parseArgs({ options: {
   origin: { type: "string" }, audience: { type: "string" }, "dry-run": { type: "boolean" },
@@ -47,23 +49,33 @@ function verifyFixture(commit, root) {
 }
 
 async function obtainToken(origin, audience) {
-  const requestUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  const requestTarget = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
   const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-  if (!requestToken || requestUrl.protocol !== "https:" || !/(^|\.)actions\.githubusercontent\.com$/u.test(requestUrl.hostname)) {
-    throw new Error("GitHub Actions OIDC is unavailable");
+  if (!requestToken || !requestTarget || !URL.canParse(requestTarget)) {
+    throw new CiPublishError("GitHub Actions OIDC credentials are unavailable");
+  }
+  const requestUrl = new URL(requestTarget);
+  if (requestUrl.protocol !== "https:" || !/(^|\.)actions\.githubusercontent\.com$/u.test(requestUrl.hostname)) {
+    throw new CiPublishError("GitHub Actions OIDC endpoint did not match the expected host");
   }
   requestUrl.searchParams.set("audience", audience);
   const asserted = await fetch(requestUrl, { redirect: "error", headers: { Authorization: `Bearer ${requestToken}` } });
-  if (!asserted.ok) throw new Error("GitHub Actions OIDC authorization failed");
+  if (!asserted.ok) throw new CiPublishError(`GitHub Actions OIDC authorization returned HTTP ${asserted.status}`);
   const { value: assertion } = await asserted.json();
-  if (typeof assertion !== "string") throw new Error("GitHub returned an invalid OIDC assertion");
+  if (typeof assertion !== "string") throw new CiPublishError("GitHub returned an invalid OIDC assertion");
   const exchange = await fetch(new URL("/auth/github/exchange", origin), {
     redirect: "error", method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assertion }),
   });
-  if (!exchange.ok) throw new Error("The Evidence hub rejected the GitHub Actions identity");
+  if (!exchange.ok) {
+    const claims = JSON.parse(Buffer.from(assertion.split(".")[1] ?? "", "base64url").toString("utf8"));
+    const fields = ["event_name", "repository_id", "repository_owner_id", "ref", "workflow_ref", "job_workflow_ref", "job_workflow_sha"];
+    const context = Object.fromEntries(fields.map((field) => [field, /^[a-zA-Z0-9._/@-]{1,240}$/u.test(claims[field] ?? "") ? claims[field] : null]));
+    process.stderr.write(`GitHub workflow identity ${JSON.stringify(context)}\n`);
+    throw new CiPublishError(`Blackbox rejected the Actions identity with HTTP ${exchange.status}`);
+  }
   const { access_token, token_type, expires_in } = await exchange.json();
   if (typeof access_token !== "string" || token_type !== "Bearer" || !Number.isInteger(expires_in) || expires_in > 300 || expires_in < 1) {
-    throw new Error("The Evidence hub returned an invalid CI session");
+    throw new CiPublishError("Blackbox returned an invalid CI session");
   }
   return access_token;
 }
@@ -107,7 +119,10 @@ async function run() {
     }
     const token = await obtainToken(origin, values.audience);
     const client = new HubClient({ url: origin.origin, token });
-    const receipt = await client.commit(publication);
+    const receipt = await client.commit(publication).catch((error) => {
+      const status = Number.isInteger(error?.status) ? ` with HTTP ${error.status}` : "";
+      throw new CiPublishError(`Blackbox publication failed${status}`);
+    });
     assert.equal(receipt.id, publication.bundleId);
     process.stdout.write(`Accepted bundle ${receipt.id} at ${receipt.position}\n`);
     if (process.env.GITHUB_EVENT_NAME !== "pull_request") return;
@@ -123,7 +138,8 @@ async function run() {
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
-try { await run(); } catch {
-  process.stderr.write("Synthetic CI evidence publishing failed. Check the workflow identity, receipt and comment read-back.\n");
+try { await run(); } catch (error) {
+  const message = error instanceof CiPublishError ? error.message : "Synthetic CI evidence publishing failed";
+  process.stderr.write(`${message}\n`);
   process.exitCode = 1;
 }
